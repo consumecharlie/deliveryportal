@@ -36,6 +36,10 @@ interface MergeVariables {
   // What the next step is called (e.g. "Final Deliverables"). Blank falls back
   // to generic wording.
   nextStepName?: string;
+  // Soundcheck (music options) link. When set, the merge adds a paragraph
+  // explaining Soundcheck after the version notes and a "Music Options
+  // (Soundcheck)" bullet to the Review Link section.
+  soundcheckLink?: string;
   // Custom link labels — overrides the template's [Link Text | varName] defaults
   linkLabels?: Record<string, string>;
 }
@@ -414,6 +418,82 @@ function injectRushedNotice(
   return filtered.join("\n");
 }
 
+export const SOUNDCHECK_LINK_LABEL = "Music Options (Soundcheck)";
+
+/** The client-facing paragraph that introduces the Soundcheck link. */
+export function buildSoundcheckParagraph(opts: { hasFrameLink?: boolean } = {}): string {
+  const editNotes = opts.hasFrameLink
+    ? "Notes on the edit itself still go in Frame."
+    : "Notes on the edit itself still go in the edit's review link.";
+  return (
+    `You'll also find a second link below, ${SOUNDCHECK_LINK_LABEL}. ` +
+    "It plays this same edit with different songs underneath, so you can switch between them while it plays and hear how each one fits. " +
+    "Let us know if you like any of the songs better than our current pick and we'll use it in the next version. " +
+    editNotes
+  );
+}
+
+/** Review Link bullet for the Soundcheck link, prefixed with the project name. */
+function buildSoundcheckBullet(url: string, projectName: string): string {
+  const text = projectName
+    ? `${projectName} – ${SOUNDCHECK_LINK_LABEL}`
+    : SOUNDCHECK_LINK_LABEL;
+  return `- [${text}](${url})`;
+}
+
+// Soundcheck option, resolved once per merge. The paragraph rides along with
+// the version notes (where the team has been typing it by hand), so it lands
+// wherever the template places [versionNotes]. It is skipped when the notes
+// already talk about Soundcheck, so a hand-written note is never doubled.
+function resolveSoundcheck(
+  template: string,
+  variables: Pick<
+    MergeVariables,
+    "soundcheckLink" | "versionNotes" | "frameReviewLink" | "projectName" | "extraLinks"
+  >
+): {
+  versionNotes: string;
+  /** Paragraph to place after merging, when the template has no [versionNotes]. */
+  looseParagraph: string | null;
+  bullet: string | null;
+} {
+  const url = variables.soundcheckLink?.trim();
+  if (!url) {
+    return { versionNotes: variables.versionNotes, looseParagraph: null, bullet: null };
+  }
+  const notes = variables.versionNotes ?? "";
+  const alreadyExplained = /sound\s?check/i.test(notes);
+  const paragraph = alreadyExplained
+    ? null
+    : buildSoundcheckParagraph({ hasFrameLink: !!variables.frameReviewLink });
+  const hasNotesToken = /\[versionNotes\]/.test(template);
+  // Already linked by hand (in the notes or as an extra link): no second bullet.
+  const alreadyLinked =
+    notes.includes(url) ||
+    (variables.extraLinks ?? []).some((l) => l.url?.trim() === url);
+
+  return {
+    versionNotes:
+      paragraph && hasNotesToken
+        ? [notes.trim(), paragraph].filter(Boolean).join("\n\n")
+        : notes,
+    looseParagraph: paragraph && !hasNotesToken ? paragraph : null,
+    bullet: alreadyLinked ? null : buildSoundcheckBullet(url, variables.projectName),
+  };
+}
+
+// Template without a [versionNotes] token: put the Soundcheck paragraph at the
+// end of the greeting, just before the first section header.
+function injectSoundcheckParagraph(content: string, paragraph: string | null): string {
+  if (!paragraph) return content;
+  const lines = content.split("\n");
+  const headerIdx = lines.findIndex((line) => /^\s*#{1,3}\s/.test(line));
+  if (headerIdx === -1) return `${content.replace(/\s+$/, "")}\n\n${paragraph}`;
+  const before = lines.slice(0, headerIdx).join("\n").replace(/\s+$/, "");
+  const after = lines.slice(headerIdx).join("\n");
+  return `${before ? `${before}\n\n` : ""}${paragraph}\n\n${after}`;
+}
+
 /** The client-facing "Next Step" bullet for the minimal-feedback option. */
 export function buildMinimalFeedbackBullet(nextStepName?: string): string {
   const step = nextStepName?.trim().replace(/[.\s]+$/, "");
@@ -544,13 +624,15 @@ export function mergeTemplate(
   const contactName = primaryContact?.name ?? "";
   const contactFirstName = contactName.split(/\s+/)[0] ?? "";
 
+  const soundcheck = resolveSoundcheck(template, variables);
+
   // Build the replacements dictionary
   const replacements: Record<string, string> = {
     contacts: formatContactsEmail(variables.contacts),
     contactFirstName,
     contactName,
     projectName: variables.projectName,
-    versionNotes: variables.versionNotes,
+    versionNotes: soundcheck.versionNotes,
     revisionRounds: variables.revisionRounds,
     feedbackWindows: variables.feedbackWindows,
     nextFeedbackDeadline: variables.nextFeedbackDeadline,
@@ -588,6 +670,8 @@ export function mergeTemplate(
     }
   }
 
+  if (soundcheck.bullet) reviewLinkBullets.push(soundcheck.bullet);
+
   const rushedOpts = {
     rushedProject: variables.rushedProject,
     nextFeedbackDeadline: variables.nextFeedbackDeadline,
@@ -610,6 +694,7 @@ export function mergeTemplate(
 
   // Merge the email version
   let emailContent = performMerge(template, replacements, variables.linkLabels);
+  emailContent = injectSoundcheckParagraph(emailContent, soundcheck.looseParagraph);
   emailContent = stripRepeatClientSections(emailContent, variables.repeatClient);
   emailContent = injectMinimalFeedbackNote(emailContent, minimalOpts);
   emailContent = injectRushedNotice(emailContent, rushedOpts);
@@ -624,6 +709,7 @@ export function mergeTemplate(
     contacts: formatContactsSlack(variables.contacts),
   };
   let slackContent = performMerge(template, slackReplacements, variables.linkLabels);
+  slackContent = injectSoundcheckParagraph(slackContent, soundcheck.looseParagraph);
   slackContent = stripRepeatClientSections(slackContent, variables.repeatClient);
   slackContent = injectMinimalFeedbackNote(slackContent, minimalOpts);
   slackContent = injectRushedNotice(slackContent, rushedOpts);
@@ -1109,12 +1195,14 @@ export function mergeCombinedTemplate(input: {
   const contactName = primaryContact?.name ?? "";
   const contactFirstName = contactName.split(/\s+/)[0] ?? "";
 
+  const soundcheck = resolveSoundcheck(combinedTemplate, pv);
+
   // Shared (non-namespaced) replacements + primary's per-project values.
   const baseReplacements: Record<string, string> = {
     contactFirstName,
     contactName,
     projectName: pv.projectName,
-    versionNotes: pv.versionNotes,
+    versionNotes: soundcheck.versionNotes,
     revisionRounds: pv.revisionRounds,
     feedbackWindows: pv.feedbackWindows,
     nextFeedbackDeadline: pv.nextFeedbackDeadline,
@@ -1170,6 +1258,8 @@ export function mergeCombinedTemplate(input: {
     }
   }
 
+  if (soundcheck.bullet) reviewLinkBullets.push(soundcheck.bullet);
+
   const rushedOpts = {
     rushedProject: pv.rushedProject,
     nextFeedbackDeadline: pv.nextFeedbackDeadline,
@@ -1189,6 +1279,7 @@ export function mergeCombinedTemplate(input: {
   const run = (contactsValue: string) => {
     const replacements = { ...baseReplacements, contacts: contactsValue };
     let out = performMerge(combinedTemplate, replacements, linkLabels, projectNameFor);
+    out = injectSoundcheckParagraph(out, soundcheck.looseParagraph);
     out = stripRepeatClientSections(out, pv.repeatClient);
     out = injectMinimalFeedbackNote(out, {
       minimalFeedbackNextStep: pv.minimalFeedbackNextStep,

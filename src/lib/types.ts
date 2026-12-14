@@ -169,6 +169,12 @@ export interface DeliveryFormState {
    *  an optional name for that step. Optional for older drafts. */
   minimalFeedbackNextStep?: boolean;
   nextStepName?: string;
+  /** Soundcheck option: adds the music options link and a paragraph that
+   *  explains it. The URL is kept even while the box is unticked; when ticked
+   *  it is also sent as `reviewLinks.soundcheckLink` so it is logged with the
+   *  delivery's links. Optional for older drafts. */
+  soundcheck?: boolean;
+  soundcheckLink?: string;
   /** Email vs Slack channel choice. Optional for the same backward-compat
    *  reason; falls back to auto-detection when absent. */
   deliveryMode?: "email" | "slack";
