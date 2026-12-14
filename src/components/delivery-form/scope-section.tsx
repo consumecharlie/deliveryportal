@@ -15,6 +15,9 @@ interface ScopeSectionProps {
   minimalFeedbackNextStep: boolean;
   /** Optional name for that next step (e.g. "Final Deliverables"). */
   nextStepName: string;
+  /** Soundcheck option: adds the music options link and a note explaining it. */
+  soundcheck: boolean;
+  soundcheckLink: string;
   /** Options sourced live from ClickUp's field definitions. When provided they
    *  replace the fallbacks below, so adding a ClickUp option needs no code
    *  change. */
@@ -26,6 +29,8 @@ interface ScopeSectionProps {
   onRepeatClientChange: (value: boolean) => void;
   onMinimalFeedbackNextStepChange: (value: boolean) => void;
   onNextStepNameChange: (value: string) => void;
+  onSoundcheckChange: (value: boolean) => void;
+  onSoundcheckLinkChange: (value: string) => void;
   /** Feedback window / deadline conflict warning, rendered under the controls. */
   conflictWarning?: React.ReactNode;
 }
@@ -57,6 +62,8 @@ export function ScopeSection({
   repeatClient,
   minimalFeedbackNextStep,
   nextStepName,
+  soundcheck,
+  soundcheckLink,
   revisionOptions,
   feedbackWindowOptions,
   onRevisionRoundsChange,
@@ -65,6 +72,8 @@ export function ScopeSection({
   onRepeatClientChange,
   onMinimalFeedbackNextStepChange,
   onNextStepNameChange,
+  onSoundcheckChange,
+  onSoundcheckLinkChange,
   conflictWarning,
 }: ScopeSectionProps) {
   const revisionOpts = withCurrentValue(
@@ -163,6 +172,45 @@ export function ScopeSection({
               placeholder="e.g. Final Deliverables"
               className="mt-1 h-8 text-sm"
             />
+          </div>
+        )}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={soundcheck}
+            onChange={(e) => onSoundcheckChange(e.target.checked)}
+            className="h-4 w-4 rounded border-border accent-[#6AC387]"
+          />
+          <span className="text-sm flex items-center gap-1.5">
+            <span>🎵</span> Soundcheck
+            <span className="text-xs text-muted-foreground font-normal">
+              — adds the music options link and a note explaining it
+            </span>
+          </span>
+        </label>
+        {soundcheck && (
+          <div className="pl-6">
+            <Label
+              htmlFor="soundcheck-link"
+              className="text-xs text-muted-foreground"
+            >
+              Soundcheck link
+            </Label>
+            <Input
+              id="soundcheck-link"
+              type="url"
+              value={soundcheckLink}
+              onChange={(e) => onSoundcheckLinkChange(e.target.value)}
+              placeholder="https://soundcheck.consume-media.com/r/..."
+              className="mt-1 h-8 text-sm"
+            />
+            {!/^https?:\/\/\S+$/i.test(soundcheckLink.trim()) && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {soundcheckLink.trim()
+                  ? "That doesn't look like a link yet. Nothing is added until it starts with https://."
+                  : "Paste the link to add Soundcheck to the message."}
+              </p>
+            )}
           </div>
         )}
       </div>

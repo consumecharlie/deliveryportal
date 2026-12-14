@@ -150,6 +150,13 @@ export function DeliveryForm({
   const [repeatClient, setRepeatClient] = useState(false);
   const [minimalFeedbackNextStep, setMinimalFeedbackNextStep] = useState(false);
   const [nextStepName, setNextStepName] = useState("");
+  const [soundcheck, setSoundcheck] = useState(false);
+  const [soundcheckLink, setSoundcheckLink] = useState("");
+  // Only a ticked box with a real link reaches the message and the send.
+  const activeSoundcheckLink =
+    soundcheck && /^https?:\/\/\S+$/i.test(soundcheckLink.trim())
+      ? soundcheckLink.trim()
+      : "";
   const [slackChannelId, setSlackChannelId] = useState(
     taskDetail.slackChannelId ?? ""
   );
@@ -353,6 +360,8 @@ export function DeliveryForm({
     setRepeatClient(false);
     setMinimalFeedbackNextStep(false);
     setNextStepName("");
+    setSoundcheck(false);
+    setSoundcheckLink("");
     setSlackChannelId(taskDetail.slackChannelId ?? "");
     setManualFeedbackDate(initialDeadlineInputs.date);
     setManualFeedbackTime(initialDeadlineInputs.time);
@@ -585,6 +594,7 @@ export function DeliveryForm({
       repeatClient,
       minimalFeedbackNextStep,
       nextStepName,
+      soundcheckLink: activeSoundcheckLink,
       linkLabels: Object.keys(linkLabels).length > 0 ? linkLabels : undefined,
     };
 
@@ -632,6 +642,7 @@ export function DeliveryForm({
     repeatClient,
     minimalFeedbackNextStep,
     nextStepName,
+    activeSoundcheckLink,
     linkLabels,
     addonProject,
     addonTaskDetail,
@@ -872,7 +883,11 @@ export function DeliveryForm({
   // Build the form state for save/send
   const formState: DeliveryFormState = {
     deliverableType,
-    reviewLinks,
+    // The Soundcheck link is logged with the delivery's links (so the portal
+    // and a resend see it), but only while its box is ticked.
+    reviewLinks: activeSoundcheckLink
+      ? { ...reviewLinks, soundcheckLink: activeSoundcheckLink }
+      : reviewLinks,
     // Custom labels for standard variables (e.g. flexLink → "Updated Animatic").
     // The user may type a label before pasting the URL — without this, those
     // labels were dropped on auto-save and disappeared on reload.
@@ -891,6 +906,8 @@ export function DeliveryForm({
     repeatClient,
     minimalFeedbackNextStep,
     nextStepName,
+    soundcheck,
+    soundcheckLink,
     deliveryMode,
     manualFeedbackDate,
     manualFeedbackTime,
@@ -975,6 +992,8 @@ export function DeliveryForm({
           setMinimalFeedbackNextStep(saved.minimalFeedbackNextStep);
         }
         if (saved.nextStepName) setNextStepName(saved.nextStepName);
+        if (typeof saved.soundcheck === "boolean") setSoundcheck(saved.soundcheck);
+        if (saved.soundcheckLink) setSoundcheckLink(saved.soundcheckLink);
         if (saved.deliveryMode) setDeliveryMode(saved.deliveryMode);
         // An empty saved date must not clobber a deadline we can now detect:
         // drafts are often saved before the ClickUp deadline task is tagged.
@@ -985,7 +1004,10 @@ export function DeliveryForm({
         setManualFeedbackDate(draftDeadline.date);
         setManualFeedbackTime(draftDeadline.time);
         if (saved.reviewLinks) {
-          setReviewLinks((prev) => ({ ...prev, ...saved.reviewLinks }));
+          // soundcheckLink lives in its own state, not with the review links.
+          const { soundcheckLink: _sc, ...savedLinks } = saved.reviewLinks;
+          void _sc;
+          setReviewLinks((prev) => ({ ...prev, ...savedLinks }));
         }
         if (saved.linkLabels && Object.keys(saved.linkLabels).length > 0) {
           setLinkLabels((prev) => ({ ...prev, ...saved.linkLabels }));
@@ -1052,6 +1074,9 @@ export function DeliveryForm({
     for (const link of links) {
       if (link.linkType === "extra") {
         extras.push({ url: link.url, label: link.label });
+      } else if (link.variableName === "soundcheckLink") {
+        setSoundcheck(true);
+        setSoundcheckLink(link.url);
       } else if (link.variableName) {
         standardByVar[link.variableName] = link.url;
       }
@@ -1461,6 +1486,10 @@ export function DeliveryForm({
             nextStepName={nextStepName}
             onMinimalFeedbackNextStepChange={setMinimalFeedbackNextStep}
             onNextStepNameChange={setNextStepName}
+            soundcheck={soundcheck}
+            soundcheckLink={soundcheckLink}
+            onSoundcheckChange={setSoundcheck}
+            onSoundcheckLinkChange={setSoundcheckLink}
             conflictWarning={
               showConflictWarning && conflictCopy ? (
                 <FeedbackConflictWarning
